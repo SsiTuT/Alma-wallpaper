@@ -1,0 +1,72 @@
+{
+  "id": "alma-prism",
+  "name": "Alma Prism · 棱镜",
+  "version": "3.0.0-beta.8",
+  "description": "整窗 MP4 与静态壁纸互斥切换、深浅双主题、创意工坊和静态聊天壁纸",
+  "author": "Local",
+  "main": "main.js",
+  "type": [
+    "ui",
+    "theme"
+  ],
+  "engines": {
+    "alma": ">=0.1.0"
+  },
+  "permissions": [
+    "settings:read",
+    "settings:write",
+    "filesystem:read",
+    "filesystem:write",
+    "filesystem:delete",
+    "network:localhost",
+    "ui:webview",
+    "process:spawn"
+  ],
+  "activationEvents": [
+    "onStartup"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "zones",
+        "title": "读取分区壁纸强度"
+      },
+      {
+        "id": "reading",
+        "title": "切换清晰阅读模式"
+      },
+      {
+        "id": "panes",
+        "title": "切换分栏装饰"
+      },
+      {
+        "id": "open",
+        "title": "棱镜工作台"
+      },
+      {
+        "id": "apply",
+        "title": "应用棱镜双主题"
+      },
+      {
+        "id": "restore",
+        "title": "还原原有外观"
+      },
+      {
+        "id": "check",
+        "title": "检查棱镜"
+      },
+      {
+        "id": "stopLayer",
+        "title": "停止棱镜动态层"
+      },
+      {
+        "id": "layerState",
+        "title": "动态层状态"
+      },
+      {
+        "id": "startLayer",
+        "title": "启动棱镜动态层"
+      }
+    ]
+  }
+}
