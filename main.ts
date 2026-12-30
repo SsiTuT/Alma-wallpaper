@@ -3,7 +3,7 @@ import {nativeStill} from './nativeStill'
 import {layer} from './layer'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import {createRequire} from 'node:module'
+import {runtime} from './runtime'
 import {palette,normalizeGlass,normalizeSurfaces} from './palette'
 import {execFileSync} from 'node:child_process'
 async function workshopRoot(){
@@ -30,16 +30,23 @@ async function workshopRoot(){
 }
 const icon='<svg fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 0v12m-10 5 10-5 10 5"/></svg>'
 const api=async(url:string,data?:any,method='PUT')=>{
- const res=await fetch('http://127.0.0.1:'+(process.env.ALMA_PORT||23001)+'/api/'+url,data?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const port=process.env.ALMA_PORT||'23001'
+ if(!/^\d{1,5}$/.test(port)||Number(port)<1||Number(port)>65535)throw Error('Alma 端口无效')
+ const res=await fetch('http://127.0.0.1:'+port+'/api/'+url,{redirect:'error',signal:AbortSignal.timeout(12000),...(data?{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})})
  if(!res.ok)throw Error(url+' HTTP '+res.status)
  return res.json() as Promise<any>
 }
 const clamp=(n:number,max=100)=>Math.max(0,Math.min(max,Math.round(+n||0)))
 export async function activate(c:any){
+ if(process.platform!=='win32'){
+   c.logger.info('Alma Prism requires Windows. No changes made.')
+   return {dispose(){}}
+ }
+ const {root:installDir,sharp}=runtime(c.extensionPath)
  const root=await workshopRoot()
  const local=c.storage.local, folder=c.storagePath
  await fs.mkdir(folder,{recursive:true})
- const sharp=(...args:any[])=>createRequire(path.join(c.extensionPath,'main.js'))(path.join(process.env.LOCALAPPDATA!,'Programs/Alma/alma-server/lib/node_modules/sharp'))(...args)
+
  const [studio,glass]=await Promise.all(['studio.html','glass.html'].map(file=>fs.readFile(path.join(c.extensionPath,file),'utf8')))
  const panel=c.ui.createPanel({id:'studio',icon,title:'棱镜',html:studio.replace('<!--glass-->',()=>glass)})
  const send=(obj:any)=>panel.postMessage(obj)
@@ -64,7 +71,7 @@ export async function activate(c:any){
  items.clear();for(const [id,it] of fresh)items.set(id,it)
  return [...items.values()].map(({id,title,type,video})=>({id,title,type,play:!!video}))
  }
- const fx=await layer(c,send,scan,items,api,root!,sharp)
+ const fx=await layer(c,send,scan,items,api,root!,sharp,installDir)
  fx.layout(normalizeGlass(await local.get('studioGlass',{})))
  const ids=['custom:alma-prism-night','custom:alma-prism-day']
  const defaults={blur:4,depth:50,tone:85,mode:'system'}
@@ -96,6 +103,10 @@ export async function activate(c:any){
      throw error
    }
  }
+ async function saveAppearance(old:any){
+ const cfg=old.themeConfig||{}
+ if(!await local.get('before',null))await local.set('before',{general:{theme:old.general?.theme||'system'},themeConfig:{darkTheme:cfg.darkTheme??null,lightTheme:cfg.lightTheme??null,pluginThemeId:cfg.pluginThemeId??null,styles:Object.fromEntries(ids.map(k=>[k,cfg.styles?.[k]||{background:''}]))}})
+ }
  async function apply(opts:any=defaults,frame?:Buffer){
  await fx.off();const old=await api('settings'),cfg=old.themeConfig||{}
  const mode=['dark','light','system'].includes(opts.mode)?opts.mode:'system'
@@ -117,19 +128,20 @@ export async function activate(c:any){
  styles[key]={chrome:'',square:false,font:'',background:bg}
  records.push(await api('custom-themes'+(prev?'/'+prev.id:''),t,prev?'PUT':'POST'))
  }
- if(!await local.get('before',null))await local.set('before',{general:{theme:old.general?.theme||'system'},themeConfig:{darkTheme:cfg.darkTheme??null,lightTheme:cfg.lightTheme??null,pluginThemeId:cfg.pluginThemeId??null,styles:Object.fromEntries(ids.map(k=>[k,cfg.styles?.[k]||{background:''}]))}})
+ await saveAppearance(old)
  await api('settings',{general:{theme:mode},themeConfig:{darkTheme:ids[0],lightTheme:ids[1],pluginThemeId:null,styles}})
  await local.set('options',{mode,blur,tone,reset:!!opts.reset,...normalizeSurfaces({...opts,depth})})
  // Keep the last image available in the gallery.
- for(const f of await fs.readdir(folder))if(/^prism-\d+-[01]\.jpg$/.test(f)&&!f.startsWith('prism-'+ver+'-'))await fs.unlink(path.join(folder,f)).catch(()=>{})
+ const protectedFiles=new Set(Object.values((await local.get('before',null))?.themeConfig?.styles||{}).map((s:any)=>s.background))
+ for(const f of await fs.readdir(folder))if(!protectedFiles.has(path.join(folder,f))&&/^prism-\d+-[01]\.jpg$/.test(f)&&!f.startsWith('prism-'+ver+'-'))await fs.unlink(path.join(folder,f)).catch(()=>{})
  return {applied:true,mode,records:records.length}
  }
  async function restore(){
  const before=await local.get('before',null)
  if(!before)return {restored:false}
  const current=await api('settings')
- before.themeConfig.styles={...current.themeConfig?.styles,...before.themeConfig.styles}
- await api('settings',before)
+ const styles={...current.themeConfig?.styles,...before.themeConfig.styles}
+ await api('settings',{...before,themeConfig:{...before.themeConfig,styles}})
  await local.delete('before')
  return {restored:true}
  }
@@ -181,7 +193,7 @@ export async function activate(c:any){
        const mode=(await api('settings')).general.theme
        await lock(()=>apply({...opts,mode,tone:m.tone??opts.tone,blur:m.blur??opts.blur,reset:it.id==='aurora'},frame))
        await local.set('currentPicture',it.id)
-       
+
        if(job===serial)await updateList()
      }
      if(job===serial)send({kind:'chosen',id:it.id,text:it.video?'已切换视频':'已应用聊天背景'})
@@ -222,7 +234,7 @@ export async function activate(c:any){
    finally{picking=false;send({kind:'browseEnd'})}
  }
  else if(m.type==='mode'&&['system','dark','light'].includes(m.mode)){
-   await api('settings',{general:{theme:m.mode}})
+   await lock(async()=>{await saveAppearance(await api('settings'));await api('settings',{general:{theme:m.mode}})})
    await local.set('options',{...await local.get('options',defaults),mode:m.mode})
  }
  else if(m.type==='refresh'){await scan();await updateList()}
@@ -242,7 +254,7 @@ export async function activate(c:any){
  }else if(m.type==='thumb'&&it&&it.id!=='aurora'){
  try{
  const src=it.cover||await nativeStill(root!,it,0)
- const data=await sharp(src).resize(240,145).jpeg().toBuffer()
+ const data=await sharp(src,{limitInputPixels:40000000}).resize(240,145).jpeg().toBuffer()
  send({kind:'thumb',id:m.id,data:data.toString('base64')})
  }catch{}
  }

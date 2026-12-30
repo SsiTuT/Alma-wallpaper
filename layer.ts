@@ -3,8 +3,8 @@ import {ecoVideo} from './eco'
 import {spawn} from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs/promises'
-export async function layer(c:any,send:any,scan:any,items:any,api:any,root:string,sharp:any){
- const dir=path.join(process.env.LOCALAPPDATA!,'Programs','Alma')
+export async function layer(c:any,send:any,scan:any,items:any,api:any,root:string,sharp:any,dir:string){
+
  const local=c.storage.local
  let child:any=null, closed=false, index=0
  let pref=await local.get('layer2',{id:'',on:false,alpha:11,soft:0})
@@ -116,6 +116,7 @@ export async function layer(c:any,send:any,scan:any,items:any,api:any,root:strin
  async function run(id:string,eco=pref.eco===true){
  cancel()
  const attempt=++request
+ await fs.access(path.join(c.extensionPath,'PrismLayer.exe')).catch(()=>{throw Error('播放器缺失，请重新解压完整插件包')})
  const version=(await fs.readFile(path.join(dir,'alma-server','VERSION'),'utf8')).split(/\r?\n/)[0].trim()
  if(!/^alma-server 0\.4\.\d+$/.test(version)){report('版本未验证，已保留静态主题');throw Error('当前版本尚未验证，暂用静态主题')}
  if(!id)id=pref.id

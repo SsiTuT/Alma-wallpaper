@@ -1,4 +1,4 @@
-// work/prism8/gallery.ts
+// gallery.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
@@ -20,7 +20,7 @@ async function media(file) {
   return { id, title: path.basename(full), local: true, video, cover: video ? undefined : full, file: full };
 }
 
-// work/prism8/nativeStill.ts
+// nativeStill.ts
 import { execFile as execFile2 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
 import fs2 from "node:fs/promises";
@@ -52,7 +52,7 @@ async function nativeStill(root, item, seconds) {
   throw Error("截帧失败，请尝试更早的时间或使用项目封面");
 }
 
-// work/prism8/eco.ts
+// eco.ts
 import { spawn } from "node:child_process";
 import { createHash as createHash2, randomUUID } from "node:crypto";
 import fs3 from "node:fs/promises";
@@ -223,12 +223,11 @@ async function ecoVideo(root, id, input, storage, signal, progress, keep = "") {
   }
 }
 
-// work/prism8/layer.ts
+// layer.ts
 import { spawn as spawn2 } from "node:child_process";
 import path4 from "node:path";
 import fs4 from "node:fs/promises";
-async function layer(c, send, scan, items, api, root, sharp) {
-  const dir = path4.join(process.env.LOCALAPPDATA, "Programs", "Alma");
+async function layer(c, send, scan, items, api, root, sharp, dir) {
   const local = c.storage.local;
   let child = null, closed = false, index = 0;
   let pref = await local.get("layer2", { id: "", on: false, alpha: 11, soft: 0 });
@@ -400,6 +399,9 @@ async function layer(c, send, scan, items, api, root, sharp) {
   async function run2(id, eco = pref.eco === true) {
     cancel();
     const attempt = ++request;
+    await fs4.access(path4.join(c.extensionPath, "PrismLayer.exe")).catch(() => {
+      throw Error("播放器缺失，请重新解压完整插件包");
+    });
     const version = (await fs4.readFile(path4.join(dir, "alma-server", "VERSION"), "utf8")).split(/\r?\n/)[0].trim();
     if (!/^alma-server 0\.4\.\d+$/.test(version)) {
       report("版本未验证，已保留静态主题");
@@ -575,12 +577,39 @@ async function layer(c, send, scan, items, api, root, sharp) {
   } };
 }
 
-// work/prism8/main.ts
-import fs5 from "node:fs/promises";
-import path5 from "node:path";
-import { createRequire } from "node:module";
+// main.ts
+import fs6 from "node:fs/promises";
+import path6 from "node:path";
 
-// work/prism8/palette.ts
+// runtime.ts
+import path5 from "node:path";
+import fs5 from "node:fs";
+import { createRequire } from "node:module";
+function runtime(extensionPath, exe = process.execPath, local = process.env.LOCALAPPDATA) {
+  const bin = path5.dirname(exe);
+  const candidates = [bin, path5.dirname(bin), path5.dirname(path5.dirname(bin))];
+  if (local)
+    candidates.push(path5.join(local, "Programs", "Alma"));
+  const file = (name) => fs5.statSync(name, { throwIfNoEntry: false })?.isFile();
+  const root = candidates.find((d) => path5.isAbsolute(d) && file(path5.join(d, "Alma.exe")) && file(path5.join(d, "alma-server", "VERSION")));
+  if (!root)
+    throw Error("未找到 Alma 安装目录，请从 Windows 桌面版加载棱镜。");
+  const load = createRequire(path5.join(extensionPath, "main.js"));
+  let image;
+  const sharp = (...args) => {
+    if (!image) {
+      try {
+        image = load(path5.join(root, "alma-server", "lib", "node_modules", "sharp"));
+      } catch {
+        throw Error("无法加载 Alma 的 sharp 图片组件，请检查桌面版安装。");
+      }
+    }
+    return image(...args);
+  };
+  return { root, sharp };
+}
+
+// palette.ts
 function normalizeSurfaces(input = {}) {
   const limit = (key, initial = 0, max = 100) => Math.max(0, Math.min(max, Number.isFinite(+input?.[key]) ? Math.round(+input[key]) : initial));
   return { side: limit("side"), entry: limit("entry"), card: limit("card"), edge: limit("edge"), depth: limit("depth", 50) };
@@ -621,49 +650,56 @@ function palette(d, depth = 50, controls = {}) {
   return { name: d ? "alma-prism-night" : "alma-prism-day", displayName: d ? "棱镜 · 深空黑曜" : "棱镜 · 白昼冷晶", type: d ? "dark" : "light", base30: b, base16 };
 }
 
-// work/prism8/main.ts
+// main.ts
 import { execFileSync } from "node:child_process";
 async function workshopRoot() {
   if (process.platform !== "win32")
     return null;
   const libraries = new Set;
   try {
-    const reg = path5.join(process.env.SystemRoot, "System32", "reg.exe");
+    const reg = path6.join(process.env.SystemRoot, "System32", "reg.exe");
     const value = execFileSync(reg, ["query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"], { encoding: "utf8", windowsHide: true, timeout: 1500 });
     const home = value.match(/REG_SZ\s+(.+)/)?.[1].trim();
     if (home && /^[A-Za-z]:[\\/]/.test(home))
-      libraries.add(path5.normalize(home));
+      libraries.add(path6.normalize(home));
   } catch {}
   for (const base of [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]) {
     if (base)
-      libraries.add(path5.join(base, "Steam"));
+      libraries.add(path6.join(base, "Steam"));
   }
   for (const steam of Array.from(libraries)) {
-    const vdf = await fs5.readFile(path5.join(steam, "steamapps", "libraryfolders.vdf"), "utf8").catch(() => "");
+    const vdf = await fs6.readFile(path6.join(steam, "steamapps", "libraryfolders.vdf"), "utf8").catch(() => "");
     for (const m of vdf.matchAll(/"path"\s+"([A-Za-z]:[\\/][^"]+)"/gi))
-      libraries.add(path5.normalize(m[1]));
+      libraries.add(path6.normalize(m[1]));
   }
   for (const lib of libraries) {
-    const dir = path5.join(lib, "steamapps", "workshop", "content", "431960");
-    if ((await fs5.readdir(dir).catch(() => [])).some((id) => /^\d+$/.test(id)))
+    const dir = path6.join(lib, "steamapps", "workshop", "content", "431960");
+    if ((await fs6.readdir(dir).catch(() => [])).some((id) => /^\d+$/.test(id)))
       return dir;
   }
   return null;
 }
 var icon = '<svg fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 0v12m-10 5 10-5 10 5"/></svg>';
 var api = async (url, data, method = "PUT") => {
-  const res = await fetch("http://127.0.0.1:" + (process.env.ALMA_PORT || 23001) + "/api/" + url, data ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {});
+  const port = process.env.ALMA_PORT || "23001";
+  if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+    throw Error("Alma 端口无效");
+  const res = await fetch("http://127.0.0.1:" + port + "/api/" + url, { redirect: "error", signal: AbortSignal.timeout(12000), ...data ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {} });
   if (!res.ok)
     throw Error(url + " HTTP " + res.status);
   return res.json();
 };
 var clamp = (n, max = 100) => Math.max(0, Math.min(max, Math.round(+n || 0)));
 async function activate(c) {
+  if (process.platform !== "win32") {
+    c.logger.info("Alma Prism requires Windows. No changes made.");
+    return { dispose() {} };
+  }
+  const { root: installDir, sharp } = runtime(c.extensionPath);
   const root = await workshopRoot();
   const local = c.storage.local, folder = c.storagePath;
-  await fs5.mkdir(folder, { recursive: true });
-  const sharp = (...args) => createRequire(path5.join(c.extensionPath, "main.js"))(path5.join(process.env.LOCALAPPDATA, "Programs/Alma/alma-server/lib/node_modules/sharp"))(...args);
-  const [studio, glass] = await Promise.all(["studio.html", "glass.html"].map((file) => fs5.readFile(path5.join(c.extensionPath, file), "utf8")));
+  await fs6.mkdir(folder, { recursive: true });
+  const [studio, glass] = await Promise.all(["studio.html", "glass.html"].map((file) => fs6.readFile(path6.join(c.extensionPath, file), "utf8")));
   const panel = c.ui.createPanel({ id: "studio", icon, title: "棱镜", html: studio.replace("<!--glass-->", () => glass) });
   const send = (obj) => panel.postMessage(obj);
   const items = new Map;
@@ -676,23 +712,23 @@ async function activate(c) {
         fresh.set(it.id, it);
       } catch {}
     }
-    const src = path5.join(folder, "source.jpg"), prior = path5.join(folder, "gallery-original.jpg");
-    if (await fs5.stat(prior).catch(() => null))
+    const src = path6.join(folder, "source.jpg"), prior = path6.join(folder, "gallery-original.jpg");
+    if (await fs6.stat(prior).catch(() => null))
       fresh.set("saved", { id: "saved", title: "原来的静态背景", cover: prior });
-    else if (await fs5.stat(src).catch(() => null))
+    else if (await fs6.stat(src).catch(() => null))
       fresh.set("saved", { id: "saved", title: "原来的静态背景", cover: src });
     if (root)
-      for (const id of (await fs5.readdir(root).catch(() => [])).filter((x) => /^\d+$/.test(x))) {
+      for (const id of (await fs6.readdir(root).catch(() => [])).filter((x) => /^\d+$/.test(x))) {
         try {
-          const dir = path5.join(root, id), p = JSON.parse((await fs5.readFile(path5.join(dir, "project.json"), "utf8")).replace(/^\uFEFF/, ""));
+          const dir = path6.join(root, id), p = JSON.parse((await fs6.readFile(path6.join(dir, "project.json"), "utf8")).replace(/^\uFEFF/, ""));
           p.type = String(p.type).toLowerCase();
           if (p.type !== "video" && p.type !== "image")
             continue;
-          const files = await fs5.readdir(dir);
+          const files = await fs6.readdir(dir);
           const cover = files.find((x) => /^preview\.(jpg|png|gif|webp)$/i.test(x));
           const movie = p.type === "video" && files.find((x) => /\.(mp4|webm)$/i.test(x));
           if (cover && (movie || p.type === "image"))
-            fresh.set(id, { id, title: String(p.title || id).slice(0, 100), type: p.type, cover: path5.join(dir, cover), video: movie && path5.join(dir, movie) });
+            fresh.set(id, { id, title: String(p.title || id).slice(0, 100), type: p.type, cover: path6.join(dir, cover), video: movie && path6.join(dir, movie) });
         } catch {}
       }
     items.clear();
@@ -700,7 +736,7 @@ async function activate(c) {
       items.set(id, it);
     return [...items.values()].map(({ id, title, type, video }) => ({ id, title, type, play: !!video }));
   }
-  const fx = await layer(c, send, scan, items, api, root, sharp);
+  const fx = await layer(c, send, scan, items, api, root, sharp, installDir);
   fx.layout(normalizeGlass(await local.get("studioGlass", {})));
   const ids = ["custom:alma-prism-night", "custom:alma-prism-day"];
   const defaults = { blur: 4, depth: 50, tone: 85, mode: "system" };
@@ -733,6 +769,11 @@ async function activate(c) {
       throw error;
     }
   }
+  async function saveAppearance(old) {
+    const cfg = old.themeConfig || {};
+    if (!await local.get("before", null))
+      await local.set("before", { general: { theme: old.general?.theme || "system" }, themeConfig: { darkTheme: cfg.darkTheme ?? null, lightTheme: cfg.lightTheme ?? null, pluginThemeId: cfg.pluginThemeId ?? null, styles: Object.fromEntries(ids.map((k) => [k, cfg.styles?.[k] || { background: "" }])) } });
+  }
   async function apply(opts = defaults, frame) {
     await fx.off();
     const old = await api("settings"), cfg = old.themeConfig || {};
@@ -740,15 +781,15 @@ async function activate(c) {
     const blur = clamp(opts.blur, 30), depth = clamp(opts.depth), tone = clamp(opts.tone);
     const themes = await api("custom-themes"), styles = { ...cfg.styles };
     const ver = Date.now();
-    const original = path5.join(folder, "source.jpg");
+    const original = path6.join(folder, "source.jpg");
     if (frame)
       await sharp(frame, { limitInputPixels: 40000000 }).resize(2560, 1600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 95 }).toFile(original);
-    const src = opts.reset ? null : await fs5.readFile(original).catch(() => null);
+    const src = opts.reset ? null : await fs6.readFile(original).catch(() => null);
     const records = [];
     for (const [i, key] of ids.entries()) {
       const d = i === 0, t = palette(d, depth, opts);
       const prev = themes.find((v) => v.name === t.name);
-      const bg = path5.join(folder, "prism-" + ver + "-" + i + ".jpg");
+      const bg = path6.join(folder, "prism-" + ver + "-" + i + ".jpg");
       const svg = '<svg width="1920" height="1200" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="a" x2="1" y2="1"><stop stop-color="' + (d ? "#101633" : "#d9f6ff") + '"/><stop offset=".54" stop-color="' + (d ? "#4954a1" : "#99bcff") + '"/><stop offset="1" stop-color="' + (d ? "#16133b" : "#fff0fa") + '"/></linearGradient></defs><rect width="1920" height="1200" fill="url(#a)"/>' + Array.from({ length: 36 }, (_, j) => '<path d="M-50 ' + (520 + j * 24) + " Q620 " + (1450 - j * 30) + " 1130 " + (550 + j * 13) + " T2100 " + (350 - j * 15) + '" stroke="' + (j < 18 ? "#62ecff" : "#b798ff") + '" stroke-width="24" stroke-opacity=".18" fill="none"/>').join("") + "</svg>";
       let img = sharp(src || Buffer.from(svg)).resize(1920, 1200, { fit: "cover" });
       if (blur)
@@ -757,13 +798,13 @@ async function activate(c) {
       styles[key] = { chrome: "", square: false, font: "", background: bg };
       records.push(await api("custom-themes" + (prev ? "/" + prev.id : ""), t, prev ? "PUT" : "POST"));
     }
-    if (!await local.get("before", null))
-      await local.set("before", { general: { theme: old.general?.theme || "system" }, themeConfig: { darkTheme: cfg.darkTheme ?? null, lightTheme: cfg.lightTheme ?? null, pluginThemeId: cfg.pluginThemeId ?? null, styles: Object.fromEntries(ids.map((k) => [k, cfg.styles?.[k] || { background: "" }])) } });
+    await saveAppearance(old);
     await api("settings", { general: { theme: mode }, themeConfig: { darkTheme: ids[0], lightTheme: ids[1], pluginThemeId: null, styles } });
     await local.set("options", { mode, blur, tone, reset: !!opts.reset, ...normalizeSurfaces({ ...opts, depth }) });
-    for (const f of await fs5.readdir(folder))
-      if (/^prism-\d+-[01]\.jpg$/.test(f) && !f.startsWith("prism-" + ver + "-"))
-        await fs5.unlink(path5.join(folder, f)).catch(() => {});
+    const protectedFiles = new Set(Object.values((await local.get("before", null))?.themeConfig?.styles || {}).map((s) => s.background));
+    for (const f of await fs6.readdir(folder))
+      if (!protectedFiles.has(path6.join(folder, f)) && /^prism-\d+-[01]\.jpg$/.test(f) && !f.startsWith("prism-" + ver + "-"))
+        await fs6.unlink(path6.join(folder, f)).catch(() => {});
     return { applied: true, mode, records: records.length };
   }
   async function restore() {
@@ -771,8 +812,8 @@ async function activate(c) {
     if (!before)
       return { restored: false };
     const current = await api("settings");
-    before.themeConfig.styles = { ...current.themeConfig?.styles, ...before.themeConfig.styles };
-    await api("settings", before);
+    const styles = { ...current.themeConfig?.styles, ...before.themeConfig.styles };
+    await api("settings", { ...before, themeConfig: { ...before.themeConfig, styles } });
     await local.delete("before");
     return { restored: true };
   }
@@ -845,8 +886,8 @@ async function activate(c) {
         const jpg = await nativeStill(root, it, Number(m.seconds));
         if (job !== serial)
           return;
-        const file = path5.join(folder, "Frame-" + Date.now() + ".jpg");
-        await fs5.writeFile(file, jpg, { flag: "wx" });
+        const file = path6.join(folder, "Frame-" + Date.now() + ".jpg");
+        await fs6.writeFile(file, jpg, { flag: "wx" });
         it = await remember(file);
       }
       if (job !== serial)
@@ -855,9 +896,9 @@ async function activate(c) {
         await fx.run(it.id, m.eco === true);
       } else {
         const saved = items.get("saved");
-        if (saved?.cover === path5.join(folder, "source.jpg")) {
-          const prior = path5.join(folder, "gallery-original.jpg");
-          await fs5.copyFile(saved.cover, prior, 1);
+        if (saved?.cover === path6.join(folder, "source.jpg")) {
+          const prior = path6.join(folder, "gallery-original.jpg");
+          await fs6.copyFile(saved.cover, prior, 1);
           saved.cover = prior;
         }
         const frame = it.cover ? await sharp(it.cover, { limitInputPixels: 40000000 }).rotate().resize(2560, 1600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 95 }).toBuffer() : undefined;
@@ -924,7 +965,10 @@ async function activate(c) {
           send({ kind: "browseEnd" });
         }
       } else if (m.type === "mode" && ["system", "dark", "light"].includes(m.mode)) {
-        await api("settings", { general: { theme: m.mode } });
+        await lock(async () => {
+          await saveAppearance(await api("settings"));
+          await api("settings", { general: { theme: m.mode } });
+        });
         await local.set("options", { ...await local.get("options", defaults), mode: m.mode });
       } else if (m.type === "refresh") {
         await scan();
@@ -951,7 +995,7 @@ async function activate(c) {
       } else if (m.type === "thumb" && it && it.id !== "aurora") {
         try {
           const src = it.cover || await nativeStill(root, it, 0);
-          const data = await sharp(src).resize(240, 145).jpeg().toBuffer();
+          const data = await sharp(src, { limitInputPixels: 40000000 }).resize(240, 145).jpeg().toBuffer();
           send({ kind: "thumb", id: m.id, data: data.toString("base64") });
         } catch {}
       }

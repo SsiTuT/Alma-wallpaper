@@ -1,16 +1,16 @@
 {
   "id": "alma-prism",
   "name": "Alma Prism · 棱镜",
-  "version": "3.0.0-beta.8",
-  "description": "整窗 MP4 与静态壁纸互斥切换、深浅双主题、创意工坊和静态聊天壁纸",
-  "author": "Local",
+  "version": "3.0.0-beta.9",
+  "description": "Windows · 本地图片、MP4 动态覆盖层、分区强度与清晰阅读 / Local wallpapers and video overlay",
+  "author": "SsiTuT",
   "main": "main.js",
   "type": [
     "ui",
     "theme"
   ],
   "engines": {
-    "alma": ">=0.1.0"
+    "alma": ">=0.4.0 <0.5.0"
   },
   "permissions": [
     "settings:read",
@@ -68,5 +68,13 @@
         "title": "启动棱镜动态层"
       }
     ]
-  }
+  },
+  "license": "MIT",
+  "repository": "https://github.com/SsiTuT/Alma-wallpaper",
+  "keywords": [
+    "windows",
+    "wallpaper",
+    "theme"
+  ],
+  "icon": "icon.svg"
 }
